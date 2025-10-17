@@ -1,3 +1,5 @@
+/* eslint-disable prettier/prettier */
+/* eslint-disable no-unused-vars */
 import React from 'react'
 import './SnakeGame.css'
 import GameOver from './GameOver.jsx'
@@ -13,65 +15,102 @@ class SnakeGame extends React.Component {
       height: 0,
       blockWidth: 0,
       blockHeight: 0,
-      gameLoopTimeout: 50,
+      gameLoopTimeout: 120,
       timeoutId: 0,
       startSnakeSize: 0,
-      snake: [],
-      apple: {},
-      direction: 'right',
-      directionChanged: false,
+      snake1: [],
+      snake2: [],
+      food1: {},
+      food2: {},
+      direction1: 'right',
+      direction2: 'left',
+      directionChanged1: false,
+      directionChanged2: false,
       isGameOver: false,
-      snakeColor: this.props.snakeColor || this.getRandomColor(),
-      appleColor: this.props.appleColor || this.getRandomColor(),
-      score: 0,
-      highScore: Number(localStorage.getItem('snakeHighScore')) || 0,
+      isMultiplayer: true,
+      gameStarted: false,
+      snake1Color: this.props.snakeColor || '#4CAF50',
+      snake2Color: '#FF5722',
+      food1Color: this.props.appleColor || '#FF9800',
+      food2Color: '#E91E63',
+      score1: 0,
+      score2: 0,
+      singleHighScore:
+        Number(localStorage.getItem('snakeSingleHighScore')) || 0,
+      multiHighScore: Number(localStorage.getItem('snakeMultiHighScore')) || 0,
       newHighScore: false,
     }
   }
 
   componentDidMount() {
-    this.initGame()
     window.addEventListener('keydown', this.handleKeyDown)
-    this.gameLoop()
   }
 
   initGame() {
-    // Game size initialization
-    let percentageWidth = this.props.percentageWidth || 40
-    let width =
-      document.getElementById('GameBoard').parentElement.offsetWidth *
-      (percentageWidth / 100)
-    width -= width % 30
-    if (width < 30) width = 30
-    let height = (width / 3) * 2
-    let blockWidth = width / 30
-    let blockHeight = height / 20
+    // Game size initialization - fixed large size for two players
+    let width = 800
+    let height = 600
+    let blockWidth = width / 50
+    let blockHeight = height / 40
 
     // snake initialization
     let startSnakeSize = this.props.startSnakeSize || 6
-    let snake = []
-    let Xpos = width / 2
-    let Ypos = height / 2
-    let snakeHead = { Xpos: width / 2, Ypos: height / 2 }
-    snake.push(snakeHead)
-    for (let i = 1; i < startSnakeSize; i++) {
-      Xpos -= blockWidth
-      let snakePart = { Xpos: Xpos, Ypos: Ypos }
-      snake.push(snakePart)
+
+    let snake1 = []
+    let snake2 = []
+
+    if (this.state.isMultiplayer) {
+      // Snake 1 (left side) - align to grid
+      let Xpos1 = Math.floor(width / 4 / blockWidth) * blockWidth
+      let Ypos1 = Math.floor(height / 2 / blockHeight) * blockHeight
+      let snake1Head = { Xpos: Xpos1, Ypos: Ypos1 }
+      snake1.push(snake1Head)
+      for (let i = 1; i < startSnakeSize; i++) {
+        Xpos1 -= blockWidth
+        let snakePart = { Xpos: Xpos1, Ypos: Ypos1 }
+        snake1.push(snakePart)
+      }
+
+      // Snake 2 (right side) - align to grid
+      let Xpos2 = Math.floor((width * 3) / 4 / blockWidth) * blockWidth
+      let Ypos2 = Math.floor(height / 2 / blockHeight) * blockHeight
+      let snake2Head = { Xpos: Xpos2, Ypos: Ypos2 }
+      snake2.push(snake2Head)
+      for (let i = 1; i < startSnakeSize; i++) {
+        Xpos2 += blockWidth
+        let snakePart = { Xpos: Xpos2, Ypos: Ypos2 }
+        snake2.push(snakePart)
+      }
+    } else {
+      // Single player - snake in center
+      let Xpos1 = Math.floor(width / 2 / blockWidth) * blockWidth
+      let Ypos1 = Math.floor(height / 2 / blockHeight) * blockHeight
+      let snake1Head = { Xpos: Xpos1, Ypos: Ypos1 }
+      snake1.push(snake1Head)
+      for (let i = 1; i < startSnakeSize; i++) {
+        Xpos1 -= blockWidth
+        let snakePart = { Xpos: Xpos1, Ypos: Ypos1 }
+        snake1.push(snakePart)
+      }
     }
 
-    // apple position initialization
-    let appleXpos =
-      Math.floor(Math.random() * ((width - blockWidth) / blockWidth + 1)) *
-      blockWidth
-    let appleYpos =
-      Math.floor(Math.random() * ((height - blockHeight) / blockHeight + 1)) *
-      blockHeight
-    while (appleYpos === snake[0].Ypos) {
-      appleYpos =
-        Math.floor(Math.random() * ((height - blockHeight) / blockHeight + 1)) *
-        blockHeight
-    }
+    // food initialization
+    let occupiedPositions = this.state.isMultiplayer
+      ? [...snake1, ...snake2]
+      : [...snake1]
+    let food1 = this.generateFood(
+      width,
+      height,
+      blockWidth,
+      blockHeight,
+      occupiedPositions
+    )
+    let food2 = this.state.isMultiplayer
+      ? this.generateFood(width, height, blockWidth, blockHeight, [
+          ...occupiedPositions,
+          food1,
+        ])
+      : {}
 
     this.setState({
       width,
@@ -79,18 +118,23 @@ class SnakeGame extends React.Component {
       blockWidth,
       blockHeight,
       startSnakeSize,
-      snake,
-      apple: { Xpos: appleXpos, Ypos: appleYpos },
+      snake1,
+      snake2,
+      food1,
+      food2,
+      gameStarted: true,
     })
+
+    this.gameLoop()
   }
 
   gameLoop() {
     let timeoutId = setTimeout(() => {
       if (!this.state.isGameOver) {
-        this.moveSnake()
-        this.tryToEatSnake()
-        this.tryToEatApple()
-        this.setState({ directionChanged: false })
+        this.moveSnakes()
+        this.checkCollisions()
+        this.tryToEatFood()
+        this.setState({ directionChanged1: false, directionChanged2: false })
       }
 
       this.gameLoop()
@@ -105,52 +149,34 @@ class SnakeGame extends React.Component {
   }
 
   resetGame() {
-    let width = this.state.width
-    let height = this.state.height
-    let blockWidth = this.state.blockWidth
-    let blockHeight = this.state.blockHeight
-    let apple = this.state.apple
-
-    // snake reset
-    let snake = []
-    let Xpos = width / 2
-    let Ypos = height / 2
-    let snakeHead = { Xpos: width / 2, Ypos: height / 2 }
-    snake.push(snakeHead)
-    for (let i = 1; i < this.state.startSnakeSize; i++) {
-      Xpos -= blockWidth
-      let snakePart = { Xpos: Xpos, Ypos: Ypos }
-      snake.push(snakePart)
-    }
-
-    // apple position reset
-    apple.Xpos =
-      Math.floor(Math.random() * ((width - blockWidth) / blockWidth + 1)) *
-      blockWidth
-    apple.Ypos =
-      Math.floor(Math.random() * ((height - blockHeight) / blockHeight + 1)) *
-      blockHeight
-    while (this.isAppleOnSnake(apple.Xpos, apple.Ypos)) {
-      apple.Xpos =
-        Math.floor(Math.random() * ((width - blockWidth) / blockWidth + 1)) *
-        blockWidth
-      apple.Ypos =
-        Math.floor(Math.random() * ((height - blockHeight) / blockHeight + 1)) *
-        blockHeight
-    }
-
+    clearTimeout(this.state.timeoutId)
     this.setState({
-      snake,
-      apple,
-      direction: 'right',
-      directionChanged: false,
       isGameOver: false,
-      gameLoopTimeout: 50,
-      snakeColor: this.getRandomColor(),
-      appleColor: this.getRandomColor(),
-      score: 0,
+      gameStarted: false,
+      score1: 0,
+      score2: 0,
       newHighScore: false,
+      timeoutId: 0,
+      direction1: 'right',
+      direction2: 'left',
+      directionChanged1: false,
+      directionChanged2: false,
+      gameLoopTimeout: 120,
     })
+  }
+
+  toggleMode() {
+    this.setState({
+      isMultiplayer: !this.state.isMultiplayer,
+      gameStarted: false,
+      isGameOver: false,
+      score1: 0,
+      score2: 0,
+    })
+  }
+
+  startGame() {
+    this.initGame()
   }
 
   getRandomColor() {
@@ -160,13 +186,26 @@ class SnakeGame extends React.Component {
     return color
   }
 
-  moveSnake() {
-    let snake = this.state.snake
-    let previousPartX = this.state.snake[0].Xpos
-    let previousPartY = this.state.snake[0].Ypos
+  moveSnakes() {
+    this.moveSnake(1)
+    if (this.state.isMultiplayer) {
+      this.moveSnake(2)
+    }
+  }
+
+  moveSnake(playerNum) {
+    let snake =
+      playerNum === 1 ? [...this.state.snake1] : [...this.state.snake2]
+    let direction =
+      playerNum === 1 ? this.state.direction1 : this.state.direction2
+
+    let previousPartX = snake[0].Xpos
+    let previousPartY = snake[0].Ypos
     let tmpPartX = previousPartX
     let tmpPartY = previousPartY
-    this.moveHead()
+
+    this.moveHead(snake, direction)
+
     for (let i = 1; i < snake.length; i++) {
       tmpPartX = snake[i].Xpos
       tmpPartY = snake[i].Ypos
@@ -175,133 +214,218 @@ class SnakeGame extends React.Component {
       previousPartX = tmpPartX
       previousPartY = tmpPartY
     }
-    this.setState({ snake })
-  }
 
-  tryToEatApple() {
-    let snake = this.state.snake
-    let apple = this.state.apple
-
-    // if the snake's head is on an apple
-    if (snake[0].Xpos === apple.Xpos && snake[0].Ypos === apple.Ypos) {
-      let width = this.state.width
-      let height = this.state.height
-      let blockWidth = this.state.blockWidth
-      let blockHeight = this.state.blockHeight
-      let newTail = { Xpos: apple.Xpos, Ypos: apple.Ypos }
-      let highScore = this.state.highScore
-      let newHighScore = this.state.newHighScore
-      let gameLoopTimeout = this.state.gameLoopTimeout
-
-      // increase snake size
-      snake.push(newTail)
-
-      // create another apple
-      apple.Xpos =
-        Math.floor(Math.random() * ((width - blockWidth) / blockWidth + 1)) *
-        blockWidth
-      apple.Ypos =
-        Math.floor(Math.random() * ((height - blockHeight) / blockHeight + 1)) *
-        blockHeight
-      while (this.isAppleOnSnake(apple.Xpos, apple.Ypos)) {
-        apple.Xpos =
-          Math.floor(Math.random() * ((width - blockWidth) / blockWidth + 1)) *
-          blockWidth
-        apple.Ypos =
-          Math.floor(
-            Math.random() * ((height - blockHeight) / blockHeight + 1)
-          ) * blockHeight
-      }
-
-      // increment high score if needed
-      if (this.state.score === highScore) {
-        highScore++
-        localStorage.setItem('snakeHighScore', highScore)
-        newHighScore = true
-      }
-
-      // decrease the game loop timeout
-      if (gameLoopTimeout > 25) gameLoopTimeout -= 0.5
-
-      this.setState({
-        snake,
-        apple,
-        score: this.state.score + 1,
-        highScore,
-        newHighScore,
-        gameLoopTimeout,
-      })
+    if (playerNum === 1) {
+      this.setState({ snake1: snake })
+    } else {
+      this.setState({ snake2: snake })
     }
   }
 
-  tryToEatSnake() {
-    let snake = this.state.snake
+  tryToEatFood() {
+    let snake1 = [...this.state.snake1]
+    let snake2 = [...this.state.snake2]
+    let food1 = { ...this.state.food1 }
+    let food2 = { ...this.state.food2 }
+    let score1 = this.state.score1
+    let score2 = this.state.score2
+    let gameLoopTimeout = this.state.gameLoopTimeout
 
+    let occupiedPositions = this.state.isMultiplayer
+      ? [...snake1, ...snake2]
+      : [...snake1]
+
+    // Snake 1 eating food 1
+    if (snake1[0].Xpos === food1.Xpos && snake1[0].Ypos === food1.Ypos) {
+      snake1.push({ Xpos: food1.Xpos, Ypos: food1.Ypos })
+      food1 = this.generateFood(
+        this.state.width,
+        this.state.height,
+        this.state.blockWidth,
+        this.state.blockHeight,
+        this.state.isMultiplayer ? [...snake1, ...snake2, food2] : [...snake1]
+      )
+      score1++
+      if (gameLoopTimeout > 80) gameLoopTimeout -= 1
+    }
+
+    if (this.state.isMultiplayer) {
+      // Snake 1 eating food 2
+      if (snake1[0].Xpos === food2.Xpos && snake1[0].Ypos === food2.Ypos) {
+        snake1.push({ Xpos: food2.Xpos, Ypos: food2.Ypos })
+        food2 = this.generateFood(
+          this.state.width,
+          this.state.height,
+          this.state.blockWidth,
+          this.state.blockHeight,
+          [...snake1, ...snake2, food1]
+        )
+        score1++
+        if (gameLoopTimeout > 80) gameLoopTimeout -= 1
+      }
+
+      // Snake 2 eating food 1
+      if (snake2[0].Xpos === food1.Xpos && snake2[0].Ypos === food1.Ypos) {
+        snake2.push({ Xpos: food1.Xpos, Ypos: food1.Ypos })
+        food1 = this.generateFood(
+          this.state.width,
+          this.state.height,
+          this.state.blockWidth,
+          this.state.blockHeight,
+          [...snake1, ...snake2, food2]
+        )
+        score2++
+        if (gameLoopTimeout > 80) gameLoopTimeout -= 1
+      }
+
+      // Snake 2 eating food 2
+      if (snake2[0].Xpos === food2.Xpos && snake2[0].Ypos === food2.Ypos) {
+        snake2.push({ Xpos: food2.Xpos, Ypos: food2.Ypos })
+        food2 = this.generateFood(
+          this.state.width,
+          this.state.height,
+          this.state.blockWidth,
+          this.state.blockHeight,
+          [...snake1, ...snake2, food1]
+        )
+        score2++
+        if (gameLoopTimeout > 80) gameLoopTimeout -= 1
+      }
+    }
+
+    // Update high score
+    let currentScore = this.state.isMultiplayer ? score1 + score2 : score1
+    let currentHighScore = this.state.isMultiplayer
+      ? this.state.multiHighScore
+      : this.state.singleHighScore
+    let isNewHighScore = this.state.newHighScore
+
+    if (currentScore > currentHighScore) {
+      currentHighScore = currentScore
+      if (this.state.isMultiplayer) {
+        localStorage.setItem('snakeMultiHighScore', currentHighScore)
+        this.setState({ multiHighScore: currentHighScore })
+      } else {
+        localStorage.setItem('snakeSingleHighScore', currentHighScore)
+        this.setState({ singleHighScore: currentHighScore })
+      }
+      isNewHighScore = true
+    }
+
+    this.setState({
+      snake1,
+      snake2,
+      food1,
+      food2,
+      score1,
+      score2,
+      gameLoopTimeout,
+      newHighScore: isNewHighScore,
+    })
+  }
+
+  checkCollisions() {
+    let snake1 = this.state.snake1
+    let snake2 = this.state.snake2
+    let isGameOver = false
+
+    // Check wall collisions and self collisions for snake1
+    if (this.checkWallCollision(snake1[0]) || this.checkSelfCollision(snake1)) {
+      isGameOver = true
+    }
+
+    // Check multiplayer specific collisions
+    if (this.state.isMultiplayer) {
+      if (
+        this.checkWallCollision(snake2[0]) ||
+        this.checkSelfCollision(snake2)
+      ) {
+        isGameOver = true
+      }
+      // Check snake-to-snake collisions
+      if (
+        this.checkSnakeCollision(snake1, snake2) ||
+        this.checkSnakeCollision(snake2, snake1)
+      ) {
+        isGameOver = true
+      }
+    }
+
+    if (isGameOver) {
+      this.setState({ isGameOver: true })
+    }
+  }
+
+  checkWallCollision(head) {
+    return (
+      head.Xpos < 0 ||
+      head.Xpos >= this.state.width ||
+      head.Ypos < 0 ||
+      head.Ypos >= this.state.height
+    )
+  }
+
+  checkSelfCollision(snake) {
     for (let i = 1; i < snake.length; i++) {
-      if (snake[0].Xpos === snake[i].Xpos && snake[0].Ypos === snake[i].Ypos)
-        this.setState({ isGameOver: true })
-    }
-  }
-
-  isAppleOnSnake(appleXpos, appleYpos) {
-    let snake = this.state.snake
-    for (let i = 0; i < snake.length; i++) {
-      if (appleXpos === snake[i].Xpos && appleYpos === snake[i].Ypos)
+      if (snake[0].Xpos === snake[i].Xpos && snake[0].Ypos === snake[i].Ypos) {
         return true
+      }
     }
     return false
   }
 
-  moveHead() {
-    switch (this.state.direction) {
+  checkSnakeCollision(snake1, snake2) {
+    for (let i = 0; i < snake2.length; i++) {
+      if (
+        snake1[0].Xpos === snake2[i].Xpos &&
+        snake1[0].Ypos === snake2[i].Ypos
+      ) {
+        return true
+      }
+    }
+    return false
+  }
+
+  generateFood(width, height, blockWidth, blockHeight, occupiedPositions) {
+    let foodXpos, foodYpos
+    do {
+      foodXpos = Math.floor(Math.random() * (width / blockWidth)) * blockWidth
+      foodYpos =
+        Math.floor(Math.random() * (height / blockHeight)) * blockHeight
+    } while (
+      this.isFoodOnOccupiedPosition(foodXpos, foodYpos, occupiedPositions)
+    )
+
+    return { Xpos: foodXpos, Ypos: foodYpos }
+  }
+
+  isFoodOnOccupiedPosition(foodXpos, foodYpos, occupiedPositions) {
+    for (let i = 0; i < occupiedPositions.length; i++) {
+      if (
+        foodXpos === occupiedPositions[i].Xpos &&
+        foodYpos === occupiedPositions[i].Ypos
+      ) {
+        return true
+      }
+    }
+    return false
+  }
+
+  moveHead(snake, direction) {
+    switch (direction) {
       case 'left':
-        this.moveHeadLeft()
+        snake[0].Xpos -= this.state.blockWidth
         break
       case 'up':
-        this.moveHeadUp()
+        snake[0].Ypos -= this.state.blockHeight
         break
       case 'right':
-        this.moveHeadRight()
+        snake[0].Xpos += this.state.blockWidth
         break
-      default:
-        this.moveHeadDown()
+      case 'down':
+        snake[0].Ypos += this.state.blockHeight
+        break
     }
-  }
-
-  moveHeadLeft() {
-    let width = this.state.width
-    let blockWidth = this.state.blockWidth
-    let snake = this.state.snake
-    snake[0].Xpos =
-      snake[0].Xpos <= 0 ? width - blockWidth : snake[0].Xpos - blockWidth
-    this.setState({ snake })
-  }
-
-  moveHeadUp() {
-    let height = this.state.height
-    let blockHeight = this.state.blockHeight
-    let snake = this.state.snake
-    snake[0].Ypos =
-      snake[0].Ypos <= 0 ? height - blockHeight : snake[0].Ypos - blockHeight
-    this.setState({ snake })
-  }
-
-  moveHeadRight() {
-    let width = this.state.width
-    let blockWidth = this.state.blockWidth
-    let snake = this.state.snake
-    snake[0].Xpos =
-      snake[0].Xpos >= width - blockWidth ? 0 : snake[0].Xpos + blockWidth
-    this.setState({ snake })
-  }
-
-  moveHeadDown() {
-    let height = this.state.height
-    let blockHeight = this.state.blockHeight
-    let snake = this.state.snake
-    snake[0].Ypos =
-      snake[0].Ypos >= height - blockHeight ? 0 : snake[0].Ypos + blockHeight
-    this.setState({ snake })
   }
 
   handleKeyDown(event) {
@@ -311,48 +435,114 @@ class SnakeGame extends React.Component {
       return
     }
 
-    if (this.state.directionChanged) return
+    if (!this.state.gameStarted) return
 
-    switch (event.keyCode) {
-      case 37:
-      case 65:
-        this.goLeft()
-        break
-      case 38:
-      case 87:
-        this.goUp()
-        break
-      case 39:
-      case 68:
-        this.goRight()
-        break
-      case 40:
-      case 83:
-        this.goDown()
-        break
-      default:
+    // Player 1 controls (WASD or Arrow keys in single player)
+    if (!this.state.directionChanged1) {
+      if (this.state.isMultiplayer) {
+        // Multiplayer: Player 1 uses WASD
+        switch (event.keyCode) {
+          case 65: // A
+            this.goLeft(1)
+            break
+          case 87: // W
+            this.goUp(1)
+            break
+          case 68: // D
+            this.goRight(1)
+            break
+          case 83: // S
+            this.goDown(1)
+            break
+        }
+      } else {
+        // Single player: Use both WASD and Arrow keys
+        switch (event.keyCode) {
+          case 37: // Left arrow
+          case 65: // A
+            this.goLeft(1)
+            break
+          case 38: // Up arrow
+          case 87: // W
+            this.goUp(1)
+            break
+          case 39: // Right arrow
+          case 68: // D
+            this.goRight(1)
+            break
+          case 40: // Down arrow
+          case 83: // S
+            this.goDown(1)
+            break
+        }
+      }
     }
-    this.setState({ directionChanged: true })
+
+    // Player 2 controls (Arrow keys) - only in multiplayer
+    if (this.state.isMultiplayer && !this.state.directionChanged2) {
+      switch (event.keyCode) {
+        case 37: // Left arrow
+          this.goLeft(2)
+          break
+        case 38: // Up arrow
+          this.goUp(2)
+          break
+        case 39: // Right arrow
+          this.goRight(2)
+          break
+        case 40: // Down arrow
+          this.goDown(2)
+          break
+      }
+    }
   }
 
-  goLeft() {
-    let newDirection = this.state.direction === 'right' ? 'right' : 'left'
-    this.setState({ direction: newDirection })
+  goLeft(playerNum) {
+    let currentDirection =
+      playerNum === 1 ? this.state.direction1 : this.state.direction2
+    if (currentDirection !== 'right') {
+      if (playerNum === 1) {
+        this.setState({ direction1: 'left', directionChanged1: true })
+      } else {
+        this.setState({ direction2: 'left', directionChanged2: true })
+      }
+    }
   }
 
-  goUp() {
-    let newDirection = this.state.direction === 'down' ? 'down' : 'up'
-    this.setState({ direction: newDirection })
+  goUp(playerNum) {
+    let currentDirection =
+      playerNum === 1 ? this.state.direction1 : this.state.direction2
+    if (currentDirection !== 'down') {
+      if (playerNum === 1) {
+        this.setState({ direction1: 'up', directionChanged1: true })
+      } else {
+        this.setState({ direction2: 'up', directionChanged2: true })
+      }
+    }
   }
 
-  goRight() {
-    let newDirection = this.state.direction === 'left' ? 'left' : 'right'
-    this.setState({ direction: newDirection })
+  goRight(playerNum) {
+    let currentDirection =
+      playerNum === 1 ? this.state.direction1 : this.state.direction2
+    if (currentDirection !== 'left') {
+      if (playerNum === 1) {
+        this.setState({ direction1: 'right', directionChanged1: true })
+      } else {
+        this.setState({ direction2: 'right', directionChanged2: true })
+      }
+    }
   }
 
-  goDown() {
-    let newDirection = this.state.direction === 'up' ? 'up' : 'down'
-    this.setState({ direction: newDirection })
+  goDown(playerNum) {
+    let currentDirection =
+      playerNum === 1 ? this.state.direction1 : this.state.direction2
+    if (currentDirection !== 'up') {
+      if (playerNum === 1) {
+        this.setState({ direction1: 'down', directionChanged1: true })
+      } else {
+        this.setState({ direction2: 'down', directionChanged2: true })
+      }
+    }
   }
 
   render() {
@@ -362,10 +552,75 @@ class SnakeGame extends React.Component {
         <GameOver
           width={this.state.width}
           height={this.state.height}
-          highScore={this.state.highScore}
+          highScore={
+            this.state.isMultiplayer
+              ? this.state.multiHighScore
+              : this.state.singleHighScore
+          }
           newHighScore={this.state.newHighScore}
-          score={this.state.score}
+          isMultiplayer={this.state.isMultiplayer}
+          score1={this.state.score1}
+          score2={this.state.score2}
+          totalScore={this.state.score1 + this.state.score2}
         />
+      )
+    }
+
+    // Mode selection screen
+    if (!this.state.gameStarted) {
+      return (
+        <div
+          id='GameBoard'
+          style={{
+            width: 800,
+            height: 600,
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: 'center',
+            alignItems: 'center',
+            borderWidth: 16,
+          }}>
+          <h2>Snake Game</h2>
+          <div style={{ marginBottom: '20px' }}>
+            <button
+              onClick={() => this.toggleMode()}
+              style={{
+                padding: '10px 20px',
+                fontSize: '16px',
+                marginRight: '10px',
+                backgroundColor: this.state.isMultiplayer ? '#4CAF50' : '#ccc',
+              }}>
+              Multiplayer
+            </button>
+            <button
+              onClick={() => this.toggleMode()}
+              style={{
+                padding: '10px 20px',
+                fontSize: '16px',
+                backgroundColor: !this.state.isMultiplayer ? '#4CAF50' : '#ccc',
+              }}>
+              Single Player
+            </button>
+          </div>
+          <p>
+            {this.state.isMultiplayer
+              ? 'Player 1: WASD | Player 2: Arrow Keys'
+              : 'Use WASD or Arrow Keys'}
+          </p>
+          <button
+            onClick={() => this.startGame()}
+            style={{
+              padding: '15px 30px',
+              fontSize: '18px',
+              backgroundColor: '#2196F3',
+              color: 'white',
+              border: 'none',
+              borderRadius: '5px',
+              cursor: 'pointer',
+            }}>
+            Start Game
+          </button>
+        </div>
       )
     }
 
@@ -377,34 +632,63 @@ class SnakeGame extends React.Component {
           height: this.state.height,
           borderWidth: this.state.width / 50,
         }}>
-        {this.state.snake.map((snakePart, index) => {
+        {this.state.snake1.map((snakePart, index) => {
           return (
             <div
-              key={index}
+              key={`snake1-${index}`}
               className='Block'
               style={{
                 width: this.state.blockWidth,
                 height: this.state.blockHeight,
                 left: snakePart.Xpos,
                 top: snakePart.Ypos,
-                background: this.state.snakeColor,
+                background: this.state.snake1Color,
               }}
             />
           )
         })}
+        {this.state.isMultiplayer &&
+          this.state.snake2.map((snakePart, index) => {
+            return (
+              <div
+                key={`snake2-${index}`}
+                className='Block'
+                style={{
+                  width: this.state.blockWidth,
+                  height: this.state.blockHeight,
+                  left: snakePart.Xpos,
+                  top: snakePart.Ypos,
+                  background: this.state.snake2Color,
+                }}
+              />
+            )
+          })}
         <div
           className='Block'
           style={{
             width: this.state.blockWidth,
             height: this.state.blockHeight,
-            left: this.state.apple.Xpos,
-            top: this.state.apple.Ypos,
-            background: this.state.appleColor,
+            left: this.state.food1.Xpos,
+            top: this.state.food1.Ypos,
+            background: this.state.food1Color,
           }}
         />
-        <div id='Score' style={{ fontSize: this.state.width / 20 }}>
-          HIGH-SCORE: {this.state.highScore}&ensp;&ensp;&ensp;&ensp;SCORE:{' '}
-          {this.state.score}
+        {this.state.isMultiplayer && this.state.food2.Xpos !== undefined && (
+          <div
+            className='Block'
+            style={{
+              width: this.state.blockWidth,
+              height: this.state.blockHeight,
+              left: this.state.food2.Xpos,
+              top: this.state.food2.Ypos,
+              background: this.state.food2Color,
+            }}
+          />
+        )}
+        <div id='Score' style={{ fontSize: this.state.width / 25 }}>
+          {this.state.isMultiplayer
+            ? `P1: ${this.state.score1}  P2: ${this.state.score2}  HIGH: ${this.state.multiHighScore}`
+            : `SCORE: ${this.state.score1}  HIGH: ${this.state.singleHighScore}`}
         </div>
       </div>
     )

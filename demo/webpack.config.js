@@ -1,5 +1,4 @@
 var path = require('path')
-var loadCss = require('webpack-loadcss');
 const port = process.env.PORT || 3000
 
 module.exports = {
@@ -9,7 +8,7 @@ module.exports = {
         path: path.resolve(__dirname, 'public'),
         filename: 'bundle.js',
 	},
-    plugins: [loadCss],
+    plugins: [],
 	module: {
 		rules: [
 			{
